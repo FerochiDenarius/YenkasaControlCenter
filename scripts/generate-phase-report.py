@@ -78,7 +78,7 @@ story = [
         ["Local", "Wrangler dev at 127.0.0.1:8787", "Local D1 emulator"],
     ], [28 * mm, 91 * mm, 55 * mm]),
     Spacer(1, 12 * mm),
-    P("Source checkpoint commit: 30e6b43<br/>Production deployment version: 48616487-1504-45b5-beb8-c2ce39c3f219<br/>Staging deployment version: 05039f07-73da-4114-bdda-4ce19f0120e2", "CoverSub"),
+    P("Source checkpoint commit: 59db7dd<br/>Production deployment version: 48616487-1504-45b5-beb8-c2ce39c3f219<br/>Staging deployment version: 05039f07-73da-4114-bdda-4ce19f0120e2", "CoverSub"),
     PageBreak(),
     P("1. Architecture and scope", "H1Navy"),
     P("The licensing service is a modular Hono Cloudflare Worker backed by a dedicated D1 control-plane database. It stores company identity, products, subscriptions, branches, device/license metadata, payment references, verification summaries, administrator records and audit events. Customer operational datasets (inventory, sales, student records, examinations and other business records) are explicitly out of scope for this database and service."),
