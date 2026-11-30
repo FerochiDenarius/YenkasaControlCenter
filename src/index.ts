@@ -3,6 +3,7 @@ import { Hono } from 'hono';
 type Bindings = {
   DB: D1Database;
   REGISTRATION_RATE_LIMITER: RateLimit;
+  REGISTRATION_ENABLED?: 'true' | 'false';
   ENVIRONMENT: 'development' | 'staging' | 'production';
 };
 
@@ -59,6 +60,10 @@ app.get('/api/v1/products', async (c) => {
 });
 
 app.post('/api/v1/companies/register', async (c) => {
+  if (c.env.ENVIRONMENT === 'production' && c.env.REGISTRATION_ENABLED !== 'true') {
+    return apiError(c, 503, 'REGISTRATION_UNAVAILABLE', 'Company registration is temporarily unavailable.');
+  }
+
   const identity = c.req.header('CF-Connecting-IP') ?? 'local-development';
   const rateLimit = await c.env.REGISTRATION_RATE_LIMITER.limit({ key: identity });
   if (!rateLimit.success) return apiError(c, 429, 'RATE_LIMITED', 'Too many registration attempts. Try again later.');
@@ -166,6 +171,6 @@ async function settingInteger(db: D1Database, key: string, fallback: number) {
   return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : fallback;
 }
 
-function apiError(c: Parameters<Parameters<App['notFound']>[0]>[0], status: 400 | 404 | 409 | 413 | 415 | 422 | 429 | 500, code: string, message: string, headers?: Record<string, string>) {
+function apiError(c: Parameters<Parameters<App['notFound']>[0]>[0], status: 400 | 404 | 409 | 413 | 415 | 422 | 429 | 500 | 503, code: string, message: string, headers?: Record<string, string>) {
   return c.json({ error: { code, message, requestId: c.get('requestId') } }, status, headers);
 }

@@ -6,7 +6,8 @@
   "compatibility_date": "2026-11-30",
   "cache": { "enabled": true },
   "vars": {
-    "ENVIRONMENT": "development"
+    "ENVIRONMENT": "development",
+    "REGISTRATION_ENABLED": "true"
   },
   "d1_databases": [
     {
@@ -27,7 +28,8 @@
     "staging": {
       "name": "yenkasa-license-server-staging",
       "vars": {
-        "ENVIRONMENT": "staging"
+        "ENVIRONMENT": "staging",
+        "REGISTRATION_ENABLED": "true"
       },
       "d1_databases": [
         {
@@ -48,7 +50,8 @@
     "production": {
       "name": "yenkasa-license-server",
       "vars": {
-        "ENVIRONMENT": "production"
+        "ENVIRONMENT": "production",
+        "REGISTRATION_ENABLED": "false"
       },
       "d1_databases": [
         {

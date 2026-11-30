@@ -41,7 +41,7 @@ Do not put signing keys, Paystack credentials, admin passwords or Cloudflare API
 
 Versioned SQL migrations live in `migrations/`. Migration `0001_initial.sql` defines the licensing tables, indexes, unique constraints, branch-limit triggers, configurable settings and the four initial products/plans. Prices are stored in pesewas: Basic 10,000; Business 25,000; Enterprise 35,000; Custom is administrator-priced. The default trial is six calendar months and the grace period is seven days.
 
-The live Worker currently exposes health, plans, products and public company registration. Registration creates a PENDING company identity, a server-assigned six-calendar-month trial and a main branch atomically. Pending identity does not yet have an approval workflow or permission to activate devices. The custom `license.yenkasa.xyz` domain, signed licence lifecycle, device APIs, administrator authentication/MFA, payment handling, queue-backed jobs, backup restoration and full operational security controls remain incomplete.
+The live Worker exposes health, plans, products and a company registration route that is deliberately disabled in production until a secure identity verification/approval flow is ready. Registration is enabled in local and staging environments for synthetic validation, where it creates a PENDING identity, server-assigned six-calendar-month trial and main branch atomically. Pending identity cannot activate devices. The custom `license.yenkasa.xyz` domain, signed licence lifecycle, device APIs, administrator authentication/MFA, payment handling, queue-backed jobs, backup restoration and full operational security controls remain incomplete.
 
 ## Validation
 

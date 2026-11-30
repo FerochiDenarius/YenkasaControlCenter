@@ -13,7 +13,8 @@
     "check": "npm run cf-typegen && tsc --noEmit && wrangler deploy --dry-run --env production",
     "test:smoke": "node scripts/smoke-test.mjs",
     "test:load": "node scripts/load-test.mjs",
-    "test:security-smoke": "node scripts/security-smoke-test.mjs"
+    "test:security-smoke": "node scripts/security-smoke-test.mjs",
+    "test:production-safety": "node scripts/production-safety-smoke.mjs"
   },
   "dependencies": {
     "hono": "^4.13.16"

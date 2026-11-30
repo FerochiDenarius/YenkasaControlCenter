@@ -6,7 +6,7 @@ The initial service is a modular Hono Worker. Domain modules will remain isolate
 
 D1 stores licensing control-plane data only: organization identity and verification state, product subscriptions, branches, device credentials, signed licence metadata, payment references, verification summaries, administrator records and audit events. Student, inventory, sales, examination and other operational records stay in each product's own SQLite/cloud database and sync service. The licensing API will return authorization and synchronization health metadata, not proxy operational sync payloads.
 
-All tenant reads and writes must derive tenant/product/device scope from an authenticated device or administrator identity. Client-supplied identifiers are selectors only and must be cross-checked in the same query/transaction. Composite foreign keys and unique constraints protect license/device/company/product relationships. Public company registration currently writes only a PENDING identity and server-selected trial; verification and device activation remain closed until an approval/authentication flow exists.
+All tenant reads and writes must derive tenant/product/device scope from an authenticated device or administrator identity. Client-supplied identifiers are selectors only and must be cross-checked in the same query/transaction. Composite foreign keys and unique constraints protect license/device/company/product relationships. Local/staging company registration writes only a PENDING identity and server-selected trial. Production registration is disabled until identity verification/approval exists, and device activation is not implemented.
 
 ## Scale design
 
@@ -43,6 +43,7 @@ Completed evidence so far:
 
 - Production and staging D1 databases were created in Cloudflare; migrations `0001_initial.sql` and `0002_branch_limit_consistency.sql` applied successfully to both.
 - Production Worker deployed and its public `/health` returned HTTP 200 with D1 connected. `/api/v1/plans` returned all four seeded plans and expected pesewa prices.
+- Production registration now returns HTTP 503 until the identity verification/approval flow is ready. A live safety check confirmed this response and a direct production D1 query confirmed zero company rows.
 - Staging Worker was deployed. Remote staging smoke tests passed company registration, atomic trial/branch creation, six-calendar-month trial calculation, duplicate normalized registration rejection and invalid input rejection.
 - A direct staging D1 query verified the created synthetic record, pending verification status, trial dates and branch. A cross-product branch-limit insert was rejected by the database trigger.
 - TypeScript, Wrangler production dry-run and local/staging smoke tests passed.
