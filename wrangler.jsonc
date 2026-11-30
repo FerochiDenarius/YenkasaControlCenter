@@ -1,0 +1,73 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "yenkasa-license-server-dev",
+  "account_id": "0172d20a9959566ea6b2d54e1eea24e2",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-30",
+  "cache": { "enabled": true },
+  "vars": {
+    "ENVIRONMENT": "development"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "yenkasa_licensing_db",
+      "database_id": "00000000-0000-0000-0000-000000000001",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "ratelimits": [
+    {
+      "name": "REGISTRATION_RATE_LIMITER",
+      "namespace_id": "73001",
+      "simple": { "limit": 6, "period": 60 }
+    }
+  ],
+  "env": {
+    "staging": {
+      "name": "yenkasa-license-server-staging",
+      "vars": {
+        "ENVIRONMENT": "staging"
+      },
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "yenkasa_licensing_staging",
+          "database_id": "3314b8fa-cbbc-47e7-9687-3639dddac15a",
+          "migrations_dir": "migrations"
+        }
+      ],
+      "ratelimits": [
+        {
+          "name": "REGISTRATION_RATE_LIMITER",
+          "namespace_id": "73002",
+          "simple": { "limit": 6, "period": 60 }
+        }
+      ]
+    },
+    "production": {
+      "name": "yenkasa-license-server",
+      "vars": {
+        "ENVIRONMENT": "production"
+      },
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "yenkasa_licensing_db",
+          "database_id": "3d19643d-d06a-4250-8ca0-2c8fdf46b7da",
+          "migrations_dir": "migrations"
+        }
+      ],
+      "ratelimits": [
+        {
+          "name": "REGISTRATION_RATE_LIMITER",
+          "namespace_id": "73001",
+          "simple": { "limit": 6, "period": 60 }
+        }
+      ]
+    }
+  },
+  "observability": {
+    "enabled": true
+  }
+}

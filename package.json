@@ -1,0 +1,25 @@
+{
+  "name": "YenkasaControlCenter",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy:production": "wrangler deploy --env production --minify",
+    "deploy:staging": "wrangler deploy --env staging --minify",
+    "db:migrate:local": "wrangler d1 migrations apply DB --local",
+    "db:migrate:staging": "wrangler d1 migrations apply DB --remote --env staging",
+    "db:migrate:production": "wrangler d1 migrations apply DB --remote --env production",
+    "db:create": "wrangler d1 create yenkasa_licensing_db",
+    "cf-typegen": "wrangler types --env-interface CloudflareBindings",
+    "check": "npm run cf-typegen && tsc --noEmit && wrangler deploy --dry-run --env production",
+    "test:smoke": "node scripts/smoke-test.mjs",
+    "test:load": "node scripts/load-test.mjs",
+    "test:security-smoke": "node scripts/security-smoke-test.mjs"
+  },
+  "dependencies": {
+    "hono": "^4.13.16"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2",
+    "wrangler": "^4.110.0"
+  }
+}
