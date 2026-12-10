@@ -12,7 +12,7 @@ type App = Hono<{ Bindings: Bindings; Variables: Variables }>;
 
 const app: App = new Hono();
 const validProductCodes = new Set([
-  'builders-stock', 'business-suite', 'school-management', 'block-factory',
+  'builders-stock', 'business-suite', 'school-management', 'block-factory', 'beverage-water-manufacturing',
 ]);
 
 app.use('*', async (c, next) => {
