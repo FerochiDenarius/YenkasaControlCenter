@@ -131,6 +131,34 @@ app.post('/api/v1/companies/register', async (c) => {
   }, 201);
 });
 
+// Read-only entitlement lookup. Device credentials are provisioned by a separate trusted enrollment flow.
+app.get('/api/v1/entitlements/:productCode', async (c) => {
+  const productCode = c.req.param('productCode');
+  const deviceId = c.req.header('X-Device-Id') ?? '';
+  const token = /^Bearer ([a-f0-9]{64})$/.exec(c.req.header('Authorization') ?? '')?.[1];
+  if (!token || !/^[a-zA-Z0-9-]{1,128}$/.test(deviceId) || !validProductCodes.has(productCode)) {
+    return c.json({ error: { code: 'UNAUTHORIZED' } }, 401);
+  }
+  const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token))), b => b.toString(16).padStart(2, '0')).join('');
+  const row = await c.env.DB.prepare(`
+    SELECT d.id AS deviceId, d.company_id AS companyId, d.branch_id AS branchId,
+      s.id AS subscriptionId, s.status, s.period_ends_at AS periodEndsAt,
+      s.trial_ends_at AS trialEndsAt, s.grace_ends_at AS graceEndsAt,
+      sp.plan_code AS planCode
+    FROM devices d
+    JOIN companies co ON co.id=d.company_id AND co.verification_status='VERIFIED'
+    JOIN branches b ON b.id=d.branch_id AND b.company_id=d.company_id AND b.status='ACTIVE'
+    JOIN products p ON p.id=d.product_id AND p.active=1
+    JOIN subscriptions s ON s.company_id=d.company_id AND s.product_id=d.product_id
+    JOIN subscription_plans sp ON sp.id=s.plan_id AND sp.active=1
+    WHERE d.id=? AND d.credential_hash=? AND d.status='ACTIVE' AND p.product_code=?
+  `).bind(deviceId, hash, productCode).first<{deviceId:string; companyId:string; branchId:string; subscriptionId:string; status:string; periodEndsAt:string; trialEndsAt:string; graceEndsAt:string|null; planCode:string}>();
+  if (!row) return c.json({ error: { code: 'UNAUTHORIZED' } }, 401);
+  const expiry = row.status === 'TRIAL' ? row.trialEndsAt : row.status === 'GRACE_PERIOD' ? row.graceEndsAt : row.periodEndsAt;
+  const valid = ['TRIAL','ACTIVE','GRACE_PERIOD','COMPLIMENTARY'].includes(row.status) && expiry !== null && Date.parse(expiry) > Date.now();
+  return c.json({ ...row, productCode, valid, expiresAt: expiry, checkedAt: new Date().toISOString() });
+});
+
 app.notFound((c) => apiError(c, 404, 'NOT_FOUND', 'The requested endpoint does not exist.'));
 
 export default app;
