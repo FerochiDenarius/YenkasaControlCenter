@@ -160,8 +160,8 @@ app.post('/api/v1/licensing/exchange', async (c) => {
   const now = new Date().toISOString();
   const id = crypto.randomUUID();
   const result = await c.env.DB.prepare(`
-    INSERT INTO devices (id,company_id,branch_id,product_id,device_public_id,credential_hash,display_name,status,activated_at,created_at,updated_at)
-    SELECT ?,m.company_id,m.branch_id,m.product_id,?,?,'Verified installation','ACTIVE',?,?,?
+    INSERT INTO devices (id,company_id,branch_id,product_id,device_public_id,credential_hash,display_name,status,activated_at,last_seen_at,created_at,updated_at)
+    SELECT ?,m.company_id,m.branch_id,m.product_id,?,?,'Verified installation','ACTIVE',?,?,?,?
     FROM verified_installation_bindings m
     JOIN companies co ON co.id=m.company_id AND co.verification_status='VERIFIED'
     JOIN branches b ON b.id=m.branch_id AND b.company_id=m.company_id AND b.status='ACTIVE'
@@ -170,7 +170,7 @@ app.post('/api/v1/licensing/exchange', async (c) => {
     WHERE m.central_installation_id=? AND m.installation_id=? AND m.central_company_id=?
       AND m.central_branch_id=? AND m.application_key=? AND m.revoked_at IS NULL
     ON CONFLICT(branch_id,product_id,device_public_id) DO NOTHING
-  `).bind(id,installationId,hash,now,now,now,identity.central_installation_id,installationId,identity.central_company_id,identity.central_branch_id,identity.application_key).run();
+  `).bind(id,installationId,hash,now,now,now,now,identity.central_installation_id,installationId,identity.central_company_id,identity.central_branch_id,identity.application_key).run();
   if (result.meta.changes !== 1) return denied();
   return c.json({deviceId:id,credential,productCode:'beverage-water-manufacturing'},201);
 });
