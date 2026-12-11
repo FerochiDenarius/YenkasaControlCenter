@@ -1,0 +1,33 @@
+name: Entitlement validation
+on:
+  push:
+    branches: [dev/beverage-licensing]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  local-entitlement:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+      - run: npx wrangler d1 migrations apply DB --local
+      - name: Run isolated entitlement checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          npx wrangler dev --local --ip 127.0.0.1 --port 8787 > worker.log 2>&1 &
+          worker=$!
+          trap 'kill "$worker" 2>/dev/null || true; cat worker.log' EXIT
+          for i in {1..60}; do
+            if curl --fail --silent http://127.0.0.1:8787/health; then
+              node scripts/entitlement-smoke-test.mjs
+              exit 0
+            fi
+            sleep 2
+          done
+          exit 1
