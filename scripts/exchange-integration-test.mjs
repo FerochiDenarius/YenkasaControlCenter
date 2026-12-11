@@ -7,9 +7,9 @@ import { readFileSync, readdirSync } from 'node:fs';
 const id = randomUUID(), company = randomUUID(), branch = randomUUID(), product = 'product-beverage-water-manufacturing';
 const token = randomUUID()+'-'+randomUUID();
 const now = new Date().toISOString(), future = new Date(Date.now()+86400000).toISOString();
-execFileSync('npx',['wrangler','deploy','--dry-run','--outdir','.exchange-test-build'],{stdio:'inherit'});
+execFileSync('npx',['wrangler','deploy','--dry-run','--env=','--outdir','.exchange-test-build'],{stdio:'inherit'});
 let mismatch = false, revoked = false;
-const mf = new Miniflare({
+const mf = new Miniflare({workers:[{
   modules:true, scriptPath:'.exchange-test-build/index.js', compatibilityDate:'2026-11-30',
   d1Databases:{DB:'exchange-test'},
   bindings:{ENVIRONMENT:'development',DEVELOPER_CONSOLE_VERIFY_URL:'https://verifier.invalid/verify'},
@@ -23,7 +23,7 @@ const mf = new Miniflare({
       central_branch_id:branch,application_key:'qa'
     });
   }
-});
+}]});
 try {
   const db=await mf.getD1Database('DB');
   // Use SQLite CLI through Wrangler for migration parsing, not naive semicolon splitting.
