@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 
 type Bindings = {
   DB: D1Database;
+  DEVELOPER_CONSOLE_VERIFY_URL?: string;
   REGISTRATION_RATE_LIMITER: RateLimit;
   REGISTRATION_ENABLED?: 'true' | 'false';
   ENVIRONMENT: 'development' | 'staging' | 'production';
@@ -132,6 +133,48 @@ app.post('/api/v1/companies/register', async (c) => {
 });
 
 // Read-only entitlement lookup. Device credentials are provisioned by a separate trusted enrollment flow.
+app.post('/api/v1/licensing/exchange', async (c) => {
+  const denied = () => c.json({error:{code:'UNAUTHORIZED'}},401);
+  const unavailable = () => c.json({error:{code:'VERIFICATION_UNAVAILABLE'}},503);
+  const token = /^Bearer ([a-f0-9-]{73})$/.exec(c.req.header('Authorization') ?? '')?.[1];
+  const installationId = c.req.header('X-Installation-Id') ?? '';
+  if (!token || !/^[a-zA-Z0-9-]{1,128}$/.test(installationId)) return denied();
+  const limit = await c.env.REGISTRATION_RATE_LIMITER.limit({key:'exchange:'+(c.req.header('CF-Connecting-IP') ?? 'local')});
+  if (!limit.success) return c.json({error:{code:'RATE_LIMITED'}},429);
+  if (!c.env.DEVELOPER_CONSOLE_VERIFY_URL) return unavailable();
+  let identity: Record<string, unknown>;
+  try {
+    const url = new URL(c.env.DEVELOPER_CONSOLE_VERIFY_URL);
+    if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) return unavailable();
+    const response = await fetch(url, {method:'POST', redirect:'error', signal:AbortSignal.timeout(5000),
+      headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
+      body:JSON.stringify({installation_id:installationId})});
+    if (response.status === 401 || response.status === 403) return denied();
+    if (!response.ok) return unavailable();
+    identity = await response.json() as Record<string,unknown>;
+    if (!identity || identity.installation_id !== installationId ||
+      !['central_installation_id','central_company_id','central_branch_id','application_key'].every(k=>typeof identity[k]==='string' && (identity[k] as string).length>0 && (identity[k] as string).length<=128)) return denied();
+  } catch { return unavailable(); }
+  const credential = Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,'0')).join('');
+  const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(credential))),b=>b.toString(16).padStart(2,'0')).join('');
+  const now = new Date().toISOString();
+  const id = crypto.randomUUID();
+  const result = await c.env.DB.prepare(`
+    INSERT INTO devices (id,company_id,branch_id,product_id,device_public_id,credential_hash,display_name,status,activated_at,created_at,updated_at)
+    SELECT ?,m.company_id,m.branch_id,m.product_id,?,?,'Verified installation','ACTIVE',?,?,?
+    FROM verified_installation_bindings m
+    JOIN companies co ON co.id=m.company_id AND co.verification_status='VERIFIED'
+    JOIN branches b ON b.id=m.branch_id AND b.company_id=m.company_id AND b.status='ACTIVE'
+    JOIN products p ON p.id=m.product_id AND p.active=1 AND p.product_code='beverage-water-manufacturing'
+    JOIN subscriptions s ON s.company_id=m.company_id AND s.product_id=m.product_id
+    WHERE m.central_installation_id=? AND m.installation_id=? AND m.central_company_id=?
+      AND m.central_branch_id=? AND m.application_key=? AND m.revoked_at IS NULL
+    ON CONFLICT(branch_id,product_id,device_public_id) DO NOTHING
+  `).bind(id,installationId,hash,now,now,now,identity.central_installation_id,installationId,identity.central_company_id,identity.central_branch_id,identity.application_key).run();
+  if (result.meta.changes !== 1) return denied();
+  return c.json({deviceId:id,credential,productCode:'beverage-water-manufacturing'},201);
+});
+
 app.get('/api/v1/entitlements/:productCode', async (c) => {
   const productCode = c.req.param('productCode');
   const deviceId = c.req.header('X-Device-Id') ?? '';
@@ -152,6 +195,7 @@ app.get('/api/v1/entitlements/:productCode', async (c) => {
     JOIN subscriptions s ON s.company_id=d.company_id AND s.product_id=d.product_id
     JOIN subscription_plans sp ON sp.id=s.plan_id AND sp.active=1
     WHERE d.id=? AND d.credential_hash=? AND d.status='ACTIVE' AND p.product_code=?
+    AND NOT EXISTS (SELECT 1 FROM verified_installation_bindings m WHERE m.installation_id=d.device_public_id AND m.product_id=d.product_id AND (m.revoked_at IS NOT NULL OR m.company_id<>d.company_id OR m.branch_id<>d.branch_id))
   `).bind(deviceId, hash, productCode).first<{deviceId:string; companyId:string; branchId:string; subscriptionId:string; status:string; periodEndsAt:string; trialEndsAt:string; graceEndsAt:string|null; planCode:string}>();
   if (!row) return c.json({ error: { code: 'UNAUTHORIZED' } }, 401);
   const expiry = row.status === 'TRIAL' ? row.trialEndsAt : row.status === 'GRACE_PERIOD' ? row.graceEndsAt : row.periodEndsAt;
