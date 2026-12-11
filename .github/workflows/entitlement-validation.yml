@@ -31,3 +31,6 @@ jobs:
             sleep 2
           done
           exit 1
+
+      - name: Credential exchange integration
+        run: node scripts/exchange-integration-test.mjs
