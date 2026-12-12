@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { beverageIdentity, beverageProduct, provisionBeverage, readBeverageLicense } from './beverage-licensing';
 
 type Bindings = {
   DB: D1Database;
@@ -82,6 +83,8 @@ app.post('/api/v1/companies/register', async (c) => {
   catch { return apiError(c, 400, 'INVALID_JSON', 'Request body must be valid JSON.'); }
   const parsed = validateCompanyRegistration(input);
   if (!parsed.ok) return apiError(c, 422, 'VALIDATION_ERROR', parsed.message);
+  if (parsed.value.productCode === beverageProduct)
+    return apiError(c, 403, 'VERIFIED_INSTALLATION_REQUIRED', 'Beverage subscriptions require a verified installation.');
   const product = await c.env.DB.prepare('SELECT id FROM products WHERE product_code=? AND active=1').bind(parsed.value.productCode).first<{ id: string }>();
   if (!product) return apiError(c, 422, 'UNKNOWN_PRODUCT', 'The selected Yenkasa product is not available.');
 
@@ -141,25 +144,28 @@ app.post('/api/v1/licensing/exchange', async (c) => {
   if (!token || !/^[a-zA-Z0-9-]{1,128}$/.test(installationId)) return denied();
   const limit = await c.env.REGISTRATION_RATE_LIMITER.limit({key:'exchange:'+(c.req.header('CF-Connecting-IP') ?? 'local')});
   if (!limit.success) return c.json({error:{code:'RATE_LIMITED'}},429);
-  if (!c.env.DEVELOPER_CONSOLE_VERIFY_URL) return unavailable();
-  let identity: Record<string, unknown>;
-  try {
-    const url = new URL(c.env.DEVELOPER_CONSOLE_VERIFY_URL);
-    if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) return unavailable();
-    const response = await fetch(url, {method:'POST', redirect:'error', signal:AbortSignal.timeout(5000),
-      headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
-      body:JSON.stringify({installation_id:installationId})});
-    if (response.status === 401 || response.status === 403) return denied();
-    if (!response.ok) return unavailable();
-    identity = await response.json() as Record<string,unknown>;
-    if (!identity || identity.installation_id !== installationId ||
-      !['central_installation_id','central_company_id','central_branch_id','application_key'].every(k=>typeof identity[k]==='string' && (identity[k] as string).length>0 && (identity[k] as string).length<=128)) return denied();
-  } catch { return unavailable(); }
+  const result = await verifyInstallation(c.env, installationId, token);
+  if (result === 'unavailable') return unavailable();
+  if (!result) return denied();
+  const identity = result;
+  const verified = beverageIdentity(identity, installationId);
+  if (identity.product_code !== undefined || c.req.header('X-Workspace-Company-Id')) {
+    if (!verified || c.req.header('X-Workspace-Company-Id') !== verified.source_company_id ||
+        (c.req.header('X-Source-Branch-Id') || null) !== verified.source_branch_id) return denied();
+    const now = new Date();
+    const provisioned = await provisionBeverage(c.env.DB, verified, token, c.env.ENVIRONMENT,
+      now.toISOString(), addCalendarMonths(now, 3).toISOString());
+    if ('error' in provisioned) return c.json({ error: { code: provisioned.error } }, 409);
+    return c.json(provisioned.value, 201);
+  }
+  if (identity.installation_id !== installationId ||
+      !['central_installation_id','central_company_id','central_branch_id','application_key'].every(
+        key => typeof identity[key] === 'string' && /^[a-zA-Z0-9-]{1,128}$/.test(identity[key] as string))) return denied();
   const credential = Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,'0')).join('');
   const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(credential))),b=>b.toString(16).padStart(2,'0')).join('');
   const now = new Date().toISOString();
   const id = crypto.randomUUID();
-  const result = await c.env.DB.prepare(`
+  const inserted = await c.env.DB.prepare(`
     INSERT INTO devices (id,company_id,branch_id,product_id,device_public_id,credential_hash,display_name,status,activated_at,last_seen_at,created_at,updated_at)
     SELECT ?,m.company_id,m.branch_id,m.product_id,?,?,'Verified installation','ACTIVE',?,?,?,?
     FROM verified_installation_bindings m
@@ -171,7 +177,7 @@ app.post('/api/v1/licensing/exchange', async (c) => {
       AND m.central_branch_id=? AND m.application_key=? AND m.revoked_at IS NULL
     ON CONFLICT(branch_id,product_id,device_public_id) DO NOTHING
   `).bind(id,installationId,hash,now,now,now,now,identity.central_installation_id,installationId,identity.central_company_id,identity.central_branch_id,identity.application_key).run();
-  if (result.meta.changes !== 1) return denied();
+  if (inserted.meta.changes !== 1) return denied();
   const binding = await c.env.DB.prepare('SELECT company_id AS companyId, branch_id AS branchId FROM devices WHERE id=?').bind(id).first<{companyId:string;branchId:string}>();
   if (!binding) return unavailable();
   return c.json({deviceId:id,credential,productCode:'beverage-water-manufacturing',...binding},201);
@@ -183,6 +189,20 @@ app.get('/api/v1/entitlements/:productCode', async (c) => {
   const token = /^Bearer ([a-f0-9]{64})$/.exec(c.req.header('Authorization') ?? '')?.[1];
   if (!token || !/^[a-zA-Z0-9-]{1,128}$/.test(deviceId) || !validProductCodes.has(productCode)) {
     return c.json({ error: { code: 'UNAUTHORIZED' } }, 401);
+  }
+  if (productCode === beverageProduct) {
+    const installationId = c.req.header('X-Installation-Id') ?? '';
+    const installationKey = /^Bearer ([a-f0-9-]{73})$/.exec(c.req.header('X-Installation-Authorization') ?? '')?.[1];
+    if (installationId || installationKey) {
+      if (!installationKey || !/^[a-zA-Z0-9-]{1,128}$/.test(installationId))
+        return c.json({ error: { code: 'UNAUTHORIZED' } }, 401);
+      const identity = await verifyInstallation(c.env, installationId, installationKey);
+      if (identity === 'unavailable') return c.json({ error: { code: 'VERIFICATION_UNAVAILABLE' } }, 503);
+      const verified = identity && beverageIdentity(identity, installationId);
+      const entitlement = verified && await readBeverageLicense(c.env.DB, deviceId, token, verified);
+      if (!entitlement) return c.json({ error: { code: 'UNAUTHORIZED' } }, 401);
+      return c.json(entitlement);
+    }
   }
   const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token))), b => b.toString(16).padStart(2, '0')).join('');
   const row = await c.env.DB.prepare(`
@@ -197,6 +217,7 @@ app.get('/api/v1/entitlements/:productCode', async (c) => {
     JOIN subscriptions s ON s.company_id=d.company_id AND s.product_id=d.product_id
     JOIN subscription_plans sp ON sp.id=s.plan_id AND sp.active=1
     WHERE d.id=? AND d.credential_hash=? AND d.status='ACTIVE' AND p.product_code=?
+    AND NOT EXISTS (SELECT 1 FROM beverage_licensing_devices bd WHERE bd.installation_id=d.device_public_id AND p.product_code='beverage-water-manufacturing')
     AND NOT EXISTS (SELECT 1 FROM verified_installation_bindings m WHERE m.installation_id=d.device_public_id AND m.product_id=d.product_id AND (m.revoked_at IS NOT NULL OR m.company_id<>d.company_id OR m.branch_id<>d.branch_id))
   `).bind(deviceId, hash, productCode).first<{deviceId:string; companyId:string; branchId:string; subscriptionId:string; status:string; periodEndsAt:string; trialEndsAt:string; graceEndsAt:string|null; planCode:string}>();
   if (!row) return c.json({ error: { code: 'UNAUTHORIZED' } }, 401);
@@ -204,6 +225,27 @@ app.get('/api/v1/entitlements/:productCode', async (c) => {
   const valid = ['TRIAL','ACTIVE','GRACE_PERIOD','COMPLIMENTARY'].includes(row.status) && expiry !== null && Date.parse(expiry) > Date.now();
   return c.json({ ...row, productCode, valid, expiresAt: expiry, checkedAt: new Date().toISOString() });
 });
+
+async function verifyInstallation(env: Bindings, installationId: string, token: string):
+    Promise<Record<string, unknown> | 'unavailable' | null> {
+  if (!env.DEVELOPER_CONSOLE_VERIFY_URL) return 'unavailable';
+  try {
+    const url = new URL(env.DEVELOPER_CONSOLE_VERIFY_URL);
+    if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) return 'unavailable';
+    const response = await fetch(url, {
+      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(5000),
+      headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ installation_id: installationId }),
+    });
+    if (response.status === 401 || response.status === 403) return null;
+    if (!response.ok) return 'unavailable';
+    const identity: unknown = await response.json();
+    return identity && typeof identity === 'object' && !Array.isArray(identity)
+      ? identity as Record<string, unknown> : 'unavailable';
+  } catch {
+    return 'unavailable';
+  }
+}
 
 app.notFound((c) => apiError(c, 404, 'NOT_FOUND', 'The requested endpoint does not exist.'));
 
@@ -245,6 +287,6 @@ async function settingInteger(db: D1Database, key: string, fallback: number) {
   return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : fallback;
 }
 
-function apiError(c: Parameters<Parameters<App['notFound']>[0]>[0], status: 400 | 404 | 409 | 413 | 415 | 422 | 429 | 500 | 503, code: string, message: string, headers?: Record<string, string>) {
+function apiError(c: Parameters<Parameters<App['notFound']>[0]>[0], status: 400 | 403 | 404 | 409 | 413 | 415 | 422 | 429 | 500 | 503, code: string, message: string, headers?: Record<string, string>) {
   return c.json({ error: { code, message, requestId: c.get('requestId') } }, status, headers);
 }
