@@ -233,16 +233,22 @@ async function verifyInstallation(env: Bindings, installationId: string, token: 
     const url = new URL(env.DEVELOPER_CONSOLE_VERIFY_URL);
     if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) return 'unavailable';
     const response = await fetch(url, {
-      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(5000),
+      // The deployed Worker compatibility date does not support redirect: 'error'.
+      // Manual mode still prevents forwarding the installation credential to a redirect.
+      method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(5000),
       headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
       body: JSON.stringify({ installation_id: installationId }),
     });
     if (response.status === 401 || response.status === 403) return null;
-    if (!response.ok) return 'unavailable';
+    if (!response.ok) {
+      console.warn('Licensing verifier upstream status', response.status);
+      return 'unavailable';
+    }
     const identity: unknown = await response.json();
     return identity && typeof identity === 'object' && !Array.isArray(identity)
       ? identity as Record<string, unknown> : 'unavailable';
-  } catch {
+  } catch (error) {
+    console.warn('Licensing verifier transport failed', error instanceof Error ? error.name : 'UnknownError');
     return 'unavailable';
   }
 }

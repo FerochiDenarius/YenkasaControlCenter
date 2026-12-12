@@ -108,5 +108,10 @@ jobs:
             assert.equal(response.status, 401);
             assert.equal(response.headers.get('cache-control'), 'no-store');
           }
-          console.log('Staging health, three-month plans and unauthenticated licensing rejection verified.');
+          const authProbe = await fetch(base + '/api/v1/licensing/exchange', { method: 'POST', redirect: 'error',
+            headers: { Authorization: 'Bearer ' + crypto.randomUUID() + '-' + crypto.randomUUID(),
+              'X-Installation-Id': 'staging-invalid-installation' } });
+          assert.equal(authProbe.status, 401, 'The Worker must reach Developer Console to reject a well-formed invalid credential');
+          assert.equal((await authProbe.json()).error.code, 'UNAUTHORIZED');
+          console.log('Staging health, three-month plans and Developer Console connectivity verified.');
           JS
