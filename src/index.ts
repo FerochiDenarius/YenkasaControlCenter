@@ -89,7 +89,7 @@ app.post('/api/v1/companies/register', async (c) => {
   const companyId = crypto.randomUUID();
   const subscriptionId = crypto.randomUUID();
   const branchId = crypto.randomUUID();
-  const trialMonths = await settingInteger(c.env.DB, 'trial_months', 6);
+  const trialMonths = await settingInteger(c.env.DB, 'trial_months', 3);
   const trialEnd = addCalendarMonths(new Date(timestamp), trialMonths).toISOString();
   const branchName = parsed.value.branchName || 'Main Office';
 
