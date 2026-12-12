@@ -172,7 +172,9 @@ app.post('/api/v1/licensing/exchange', async (c) => {
     ON CONFLICT(branch_id,product_id,device_public_id) DO NOTHING
   `).bind(id,installationId,hash,now,now,now,now,identity.central_installation_id,installationId,identity.central_company_id,identity.central_branch_id,identity.application_key).run();
   if (result.meta.changes !== 1) return denied();
-  return c.json({deviceId:id,credential,productCode:'beverage-water-manufacturing'},201);
+  const binding = await c.env.DB.prepare('SELECT company_id AS companyId, branch_id AS branchId FROM devices WHERE id=?').bind(id).first<{companyId:string;branchId:string}>();
+  if (!binding) return unavailable();
+  return c.json({deviceId:id,credential,productCode:'beverage-water-manufacturing',...binding},201);
 });
 
 app.get('/api/v1/entitlements/:productCode', async (c) => {
